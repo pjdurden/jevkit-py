@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from typing import Any, Callable, Iterable
 
 from jevkit_core import Record
@@ -21,6 +22,11 @@ def _extract(response: Any) -> tuple[str, dict[str, Any], dict[str, Any] | None]
         model = getattr(response, "model", "")
         answers = getattr(response, "answers", {})
         usage = getattr(response, "usage", None)
+
+    if inspect.isawaitable(response):
+        if inspect.iscoroutine(response):
+            response.close()
+        raise TypeError("system_one returned an awaitable; pass a synchronous callable")
 
     plain: dict[str, Any] = {}
     for qid, answer in (answers or {}).items():

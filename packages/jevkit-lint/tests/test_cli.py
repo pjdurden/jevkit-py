@@ -1,4 +1,5 @@
 import json
+import pytest
 from jevkit_lint.cli import EXIT_FINDINGS, EXIT_OK, EXIT_USAGE, main
 
 CLEAN = {"questions": {"q": {"type": "choice", "instructions": "Which team handles this",
@@ -56,3 +57,18 @@ def test_jevl_input_is_linted(tmp_path, capsys):
                                                  "instructions": "How many items are there"}},
                                 answers={"q": {"type": "noul", "noul": 0.5}})])
     assert main([str(path)]) == EXIT_FINDINGS
+
+
+def test_unknown_rule_codes_are_an_error_not_a_pass(tmp_path, capsys):
+    path = write(tmp_path, "a.json", DIRTY)
+    for flag in ("--select", "--ignore"):
+        with pytest.raises(SystemExit) as exc:
+            main([path, flag, "JEV001,JEV01"])
+        assert exc.value.code == EXIT_USAGE
+        assert "JEV01" in capsys.readouterr().err
+
+
+def test_rule_codes_may_be_separated_by_comma_and_space(tmp_path, capsys):
+    path = write(tmp_path, "a.json", DIRTY)
+    assert main([path, "--select", "JEV002, JEV001"]) == EXIT_FINDINGS
+    assert main([path, "--ignore", "JEV002, JEV001"]) == EXIT_OK

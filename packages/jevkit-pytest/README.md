@@ -30,8 +30,16 @@ Record the first time, then never again:
 ```bash
 pytest --jev-record       # record anything missing
 pytest                    # replay only; a miss is a failure
-pytest --jev-rerecord     # replace every recording
+pytest --jev-rerecord     # record everything again
 ```
+
+Re-recording appends to the cassette and the newest recording of a request wins.
+Old lines stay in the file, so delete a cassette first if you want a clean one,
+for example before using it as a golden set.
+
+Cassettes live in `tests/cassettes` under the pytest root, one file per test name.
+Tests with the same name in different files share a cassette; use
+`@pytest.mark.jev_cassette("name")` to separate them.
 
 To record you need a live client. Supply one by overriding the `jev_client`
 fixture in your `conftest.py`:

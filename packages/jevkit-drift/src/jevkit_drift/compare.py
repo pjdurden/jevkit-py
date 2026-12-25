@@ -67,10 +67,10 @@ class QuestionDelta:
         # JSON rendering rather than repr(), so the Python and JavaScript CLIs
         # emit byte-identical output. repr() quotes with ', JSON with ".
         if self.flipped:
-            head = (f"{self.question_id}: FLIP {json.dumps(self.before)} -> "
-                    f"{json.dumps(self.after)}")
+            head = (f"{self.question_id}: FLIP {json.dumps(self.before, ensure_ascii=False)} -> "
+                    f"{json.dumps(self.after, ensure_ascii=False)}")
         else:
-            head = f"{self.question_id}: stable ({json.dumps(self.before)})"
+            head = f"{self.question_id}: stable ({json.dumps(self.before, ensure_ascii=False)})"
         parts = [f"shift={self.distribution_shift:.3f}"]
         delta = self.confidence_delta
         if delta is not None:

@@ -64,3 +64,10 @@ def test_unrecognisable_answer_raises():
 
 def test_parse_answers_maps_every_question():
     assert set(parse_answers({"a": CHOICE, "b": NOUL})) == {"a", "b"}
+
+
+def test_float_score_labels_are_not_truncated():
+    answer = parse_answer("q", {"type": "score", "score": 0.8, "probabilities": {"0": 0.2, "1": 0.8}})
+    assert answer.is_correct(1) and answer.is_correct(1.0)
+    assert not answer.is_correct(1.7)
+    assert answer.probability_of(1.0) == 0.8

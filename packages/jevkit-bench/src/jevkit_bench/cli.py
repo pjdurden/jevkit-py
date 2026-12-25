@@ -6,7 +6,7 @@ import argparse
 import json
 import sys
 
-from jevkit_core import RecordFormatError, read_records
+from jevkit_core import read_records
 
 from .score import PRICE_PER_MTOK, compare_suites, score_records
 
@@ -47,7 +47,7 @@ def main(argv: list[str] | None = None) -> int:
                           price_per_mtok=args.price_per_mtok)
             if args.baseline else None
         )
-    except (OSError, RecordFormatError) as exc:
+    except (OSError, ValueError) as exc:
         print(f"jevkit-bench: {exc}", file=sys.stderr)
         return EXIT_USAGE
 
@@ -86,8 +86,8 @@ def main(argv: list[str] | None = None) -> int:
                     # JSON rendering keeps this byte-identical to the
                     # JavaScript CLI; repr() would quote with '.
                     print(f"  {f.request_id[7:19]}  {f.question_id}: "
-                          f"said {json.dumps(f.predicted)}, "
-                          f"label {json.dumps(f.label)}, p={f.probability:.3f}")
+                          f"said {json.dumps(f.predicted, ensure_ascii=False)}, "
+                          f"label {json.dumps(f.label, ensure_ascii=False)}, p={f.probability:.3f}")
 
     if args.min_accuracy is not None and suite.accuracy < args.min_accuracy:
         print(f"jevkit-bench: accuracy {suite.accuracy:.4f} below {args.min_accuracy}",

@@ -162,3 +162,60 @@ def test_a_different_requested_model_is_a_separate_entry(tmp_path):
     Cassette(path, client(calls), mode="auto", model="jev-latest").system_one(STATE, QUESTIONS)
     Cassette(path, client(calls), mode="auto", model="jev-1.14.0").system_one(STATE, QUESTIONS)
     assert len(calls) == 2
+
+
+class Choice:
+    """Shaped like an SDK question: its type is only in the class name."""
+
+    def __init__(self, instructions, criteria=None):
+        self.instructions = instructions
+        self.criteria = criteria
+
+
+def test_sdk_question_objects_match_the_dict_form(tmp_path):
+    path = tmp_path / "c.jevl"
+    Cassette(path, client([]), mode="auto").system_one(STATE, {"team": Choice("Which team handles this")})
+    replayed = Cassette(path).system_one(STATE, QUESTIONS)
+    assert replayed.answers["team"].choice == "billing"
+    assert Cassette(path).contains(STATE, {"team": Choice("Which team handles this")})
+
+
+def test_record_holds_the_request_as_it_was_sent(tmp_path):
+    path = tmp_path / "c.jevl"
+
+    def mutating(state, questions, **kw):
+        state.append("changed by the client")
+        return LIVE
+
+    Cassette(path, mutating, mode="auto").system_one([STATE], QUESTIONS)
+    assert Cassette(path).system_one([STATE], QUESTIONS).answers["team"].choice == "billing"
+
+
+def test_editing_a_replayed_answer_does_not_change_the_next_replay(tmp_path):
+    path = tmp_path / "c.jevl"
+    Cassette(path, client([]), mode="auto").system_one(STATE, QUESTIONS)
+    cassette = Cassette(path)
+    cassette.system_one(STATE, QUESTIONS).answers["team"]["probabilities"].clear()
+    assert cassette.system_one(STATE, QUESTIONS).answers["team"]["probabilities"]
+
+
+def test_an_async_client_is_rejected_and_nothing_is_recorded(tmp_path):
+    async def system_one(state, questions, **kw):
+        return LIVE
+
+    path = tmp_path / "c.jevl"
+    with pytest.raises(TypeError, match="awaitable"):
+        Cassette(path, system_one, mode="auto").system_one(STATE, QUESTIONS)
+    assert not path.exists()
+
+
+def test_recording_creates_the_cassette_directory(tmp_path):
+    path = tmp_path / "new" / "dir" / "c.jevl"
+    Cassette(path, client([]), mode="auto").system_one(STATE, QUESTIONS)
+    assert path.exists()
+
+
+def test_a_fresh_recording_is_not_reported_as_unplayed(tmp_path):
+    cassette = Cassette(tmp_path / "c.jevl", client([]), mode="record")
+    cassette.system_one(STATE, QUESTIONS)
+    assert cassette.unplayed == []

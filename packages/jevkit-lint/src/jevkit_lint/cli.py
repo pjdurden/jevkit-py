@@ -11,7 +11,7 @@ from jevkit_core import RecordFormatError, read_records
 
 from .diagnostic import Severity
 from .linter import lint
-from .rules import RULES
+from .rules import RULES, all_codes
 
 EXIT_OK = 0
 EXIT_FINDINGS = 1
@@ -56,6 +56,19 @@ def _print_rules() -> None:
         print(f"{rule.code}  {rule.name:<{width}}  {rule.mode}")
 
 
+def _codes(parser: argparse.ArgumentParser, flag: str, value: str | None) -> list[str] | None:
+    """Split a code list. A typo in --select would otherwise run no rules and pass."""
+    if value is None:
+        return None
+    codes = [c.strip().upper() for c in value.split(",") if c.strip()]
+    unknown = [c for c in codes if c not in all_codes()]
+    if unknown:
+        parser.error(f"{flag}: unknown rule code(s): {', '.join(unknown)} (see --list-rules)")
+    if not codes:
+        parser.error(f"{flag}: no rule codes given")
+    return codes
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="jevkit-lint",
@@ -82,8 +95,8 @@ def main(argv: list[str] | None = None) -> int:
     if not args.files:
         parser.error("no input files (use - to read stdin, or --list-rules)")
 
-    select = args.select.split(",") if args.select else None
-    ignore = args.ignore.split(",") if args.ignore else None
+    select = _codes(parser, "--select", args.select)
+    ignore = _codes(parser, "--ignore", args.ignore)
     color = sys.stdout.isatty() and not args.no_color
 
     payloads: list[tuple[str, Any, dict[str, Any]]] = []

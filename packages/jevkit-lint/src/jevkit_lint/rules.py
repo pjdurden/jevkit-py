@@ -264,8 +264,10 @@ def _check_indirection(ctx: LintContext) -> list[Diagnostic]:
 # JEV007 — Contradictory instructions and criteria (Noul polarity)
 # --------------------------------------------------------------------------
 
-_FALSEY = {"no", "false", "absent", "none", "negative", "not present", "does not", "fails"}
-_TRUTHY = {"yes", "true", "present", "positive", "does", "passes"}
+# Whole words only: "no" must not match "notes" or "know", and the "does" in
+# "does not" is not a yes.
+_FALSEY = r"\b(?:no|false|absent|none|negative|not present|does not|fails)\b"
+_TRUTHY = r"\b(?:yes|true|(?<!not )present|positive|does(?! not)|passes)\b"
 
 
 def _check_noul_polarity(ctx: LintContext) -> list[Diagnostic]:
@@ -277,10 +279,7 @@ def _check_noul_polarity(ctx: LintContext) -> list[Diagnostic]:
         false_side = _words(str(q.criteria.get("false", "")))
         if not true_side and not false_side:
             continue
-        inverted = (
-            any(tok in true_side for tok in _FALSEY)
-            and any(tok in false_side for tok in _TRUTHY)
-        )
+        inverted = re.search(_FALSEY, true_side) and re.search(_TRUTHY, false_side)
         if inverted:
             out.append(Diagnostic(
                 code="JEV007", severity=Severity.ERROR, question_id=q.id,

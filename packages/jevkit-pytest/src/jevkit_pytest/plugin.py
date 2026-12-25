@@ -21,11 +21,11 @@ def pytest_addoption(parser: pytest.Parser) -> None:
     )
     group.addoption(
         "--jev-rerecord", action="store_true", default=False,
-        help="re-record every request, replacing the cassettes (mode 'record')",
+        help="re-record every request; the new recordings win over the old ones (mode 'record')",
     )
     group.addoption(
         "--jev-cassette-dir", action="store", default=None,
-        help="where cassettes live (default: tests/cassettes next to the test file)",
+        help="where cassettes live (default: tests/cassettes under the pytest root)",
     )
 
 
@@ -69,9 +69,9 @@ def jev_cassette(
 ) -> Iterator[Cassette]:
     """A cassette scoped to the current test.
 
-    The file is named after the test by default, so one test's recordings never
-    collide with another's. Override with ``@pytest.mark.jev_cassette("name")``
-    to share one cassette across several tests.
+    The file is named after the test by default. Tests with the same name in
+    different files share one cassette. Override with ``@pytest.mark.jev_cassette("name")``
+    to choose the file yourself.
     """
     marker = request.node.get_closest_marker("jev_cassette")
     name = marker.args[0] if marker and marker.args else request.node.name

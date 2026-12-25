@@ -33,7 +33,7 @@ _BYTES_PER_TOKEN = 3.5
 def estimate_tokens(value: Any) -> int:
     """Conservative token estimate for any JSON-serializable value."""
     if isinstance(value, str):
-        payload = value.encode("utf-8")
+        payload = value.encode("utf-8", "surrogatepass")
     else:
         payload = canonical_json(value)
     return max(1, int(len(payload) / _BYTES_PER_TOKEN) + 1)

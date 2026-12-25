@@ -39,6 +39,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--format", choices=("text", "json"), default="text")
     parser.add_argument("--no-diagram", action="store_true")
     args = parser.parse_args(argv)
+    if args.bins < 1:
+        parser.error("--bins must be at least 1")
+    for flag, value in (("--target-accuracy", args.target_accuracy),
+                        ("--min-coverage", args.min_coverage)):
+        if value is not None and not 0.0 <= value <= 1.0:
+            parser.error(f"{flag} must be between 0 and 1")
 
     records = []
     try:
@@ -48,9 +54,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"jevkit-calibrate: {exc}", file=sys.stderr)
         return EXIT_USAGE
 
-    observations = observations_from_records(
-        records, question_ids=args.questions, use_confidence=args.use_confidence
-    )
+    try:
+        observations = observations_from_records(
+            records, question_ids=args.questions, use_confidence=args.use_confidence
+        )
+    except ValueError as exc:
+        print(f"jevkit-calibrate: {exc}", file=sys.stderr)
+        return EXIT_USAGE
     if not observations:
         print("jevkit-calibrate: no labeled observations found. Records need a 'label' "
               "object keyed by question id.", file=sys.stderr)

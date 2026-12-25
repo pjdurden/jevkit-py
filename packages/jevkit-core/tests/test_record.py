@@ -1,7 +1,7 @@
 import io
 import json
 import pytest
-from jevkit_core import (FORMAT_VERSION, Record, RecordFormatError, load_cassette,
+from jevkit_core import (append_record, FORMAT_VERSION, Record, RecordFormatError, load_cassette,
                          read_records, write_records)
 
 
@@ -89,3 +89,59 @@ def test_request_id_pairs_records_across_model_versions():
 def test_reads_from_a_stream():
     text = json.dumps(make().to_dict()) + "\n"
     assert len(list(read_records(io.StringIO(text)))) == 1
+
+
+def _simple(**overrides):
+    return Record(**{"model": "m", "state": "s", "questions": {}, "answers": {}, **overrides})
+
+
+def test_append_repairs_a_missing_final_newline(tmp_path):
+    path = tmp_path / "a.jevl"
+    write_records(path, [_simple()])
+    path.write_text(path.read_text().rstrip("\n"))
+    append_record(path, _simple(state="t"))
+    assert [r.state for r in read_records(path)] == ["s", "t"]
+
+
+def test_a_failed_write_leaves_the_file_alone(tmp_path):
+    path = tmp_path / "a.jevl"
+    write_records(path, [_simple(), _simple()])
+    before = path.read_bytes()
+    for bad in (object(), float("nan")):
+        with pytest.raises((TypeError, ValueError)):
+            write_records(path, [_simple(), _simple(state=bad, id="x")])
+        assert path.read_bytes() == before
+
+
+def test_records_can_be_rewritten_from_their_own_file(tmp_path):
+    path = tmp_path / "a.jevl"
+    write_records(path, [_simple(), _simple()])
+    assert write_records(path, read_records(path)) == 2
+    assert len(list(read_records(path))) == 2
+
+
+def test_lone_surrogates_round_trip(tmp_path):
+    path = tmp_path / "a.jevl"
+    write_records(path, [_simple(state="caf\u00e9 \ud83d")])
+    append_record(path, _simple(state="\ude00"))
+    assert [r.state for r in read_records(path)] == ["caf\u00e9 \ud83d", "\ude00"]
+
+
+def test_byte_order_mark_is_ignored():
+    line = json.dumps(_simple().to_dict())
+    assert len(list(read_records(io.StringIO(f"\ufeff{line}\n\ufeff{line}\n")))) == 2
+
+
+@pytest.mark.parametrize("overrides", [
+    {"v": True}, {"v": 0}, {"answers": []}, {"answers": None}, {"label": ["billing"]},
+    {"request": {"state": "s", "questions": []}},
+])
+def test_malformed_records_are_format_errors(overrides):
+    with pytest.raises(RecordFormatError):
+        Record.from_dict({**_simple().to_dict(), **overrides})
+
+
+def test_nan_is_a_format_error():
+    line = json.dumps(_simple().to_dict()).replace('"s"', "NaN")
+    with pytest.raises(RecordFormatError, match="NaN"):
+        list(read_records(io.StringIO(line)))

@@ -77,3 +77,13 @@ def test_comparison_tracks_regressions_and_fixes_separately():
 def test_empty_suite_reports_zero_rather_than_dividing_by_zero():
     suite = score_records([])
     assert suite.accuracy == 0.0 and suite.cost_per_question == 0.0
+
+
+def test_labels_without_an_answer_are_counted():
+    suite = score_records([Record(
+        model="m", state="s", questions={},
+        answers={"a": {"type": "noul", "noul": 0.9}}, label={"a": True, "b": True},
+    )])
+    assert (suite.count, suite.unanswered) == (1, 1)
+    assert "1 labeled but unanswered" in suite.summary()
+    assert suite.to_dict()["unanswered"] == 1

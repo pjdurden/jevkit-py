@@ -112,3 +112,20 @@ def test_replay_carries_labels_and_calls_through():
     assert out[0].label == {"team": "billing"}
     assert "routing" in out[0].tags
     assert out[0].request_id == baseline[0].request_id
+
+
+def test_describe_prints_labels_as_written():
+    def rec(choice):
+        return Record(model="m", state="s", questions={},
+                      answers={"q": {"type": "choice", "choice": choice}})
+
+    delta = compare_records(rec("caf\u00e9"), rec("th\u00e9"))
+    assert '"caf\u00e9" -> "th\u00e9"' in delta.questions[0].describe()
+
+
+def test_replay_rejects_an_async_client():
+    async def system_one(state, questions):
+        return {}
+
+    with pytest.raises(TypeError, match="awaitable"):
+        replay([Record(model="m", state="s", questions={}, answers={})], system_one)

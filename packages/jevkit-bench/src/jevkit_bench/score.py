@@ -46,6 +46,7 @@ class SuiteResult:
     output_tokens: int = 0
     records: int = 0
     unlabeled: int = 0
+    unanswered: int = 0
     models: set[str] = field(default_factory=set)
     price_per_mtok: float = PRICE_PER_MTOK
 
@@ -102,7 +103,9 @@ class SuiteResult:
         lines = [
             f"records:   {self.records}"
             + (f" ({self.unlabeled} unlabeled, skipped)" if self.unlabeled else ""),
-            f"scored:    {self.count} question(s)",
+            f"scored:    {self.count} question(s)"
+            + (f" ({self.unanswered} labeled but unanswered, skipped)"
+               if self.unanswered else ""),
             f"model(s):  {', '.join(sorted(self.models)) or '?'}",
             f"accuracy:  {self.accuracy:.4f}  ({self.correct}/{self.count})",
             f"tokens:    {self.input_tokens:,} in, {self.output_tokens:,} out (out is free)",
@@ -125,6 +128,7 @@ class SuiteResult:
         return {
             "records": self.records,
             "unlabeled": self.unlabeled,
+            "unanswered": self.unanswered,
             "scored": self.count,
             "models": sorted(self.models),
             "accuracy": self.accuracy,
@@ -147,7 +151,8 @@ def score_records(
 
     Records with no ``label`` are counted and skipped rather than silently
     dropped, so a suite that quietly lost its labels is visible in the summary
-    instead of showing a suspiciously perfect score over three records.
+    instead of showing a suspiciously perfect score over three records. Labels
+    whose question has no answer are counted as ``unanswered`` for the same reason.
     """
     wanted = set(question_ids) if question_ids is not None else None
     suite = SuiteResult(price_per_mtok=price_per_mtok)
@@ -169,6 +174,7 @@ def score_records(
                 continue
             answer = answers.get(qid)
             if answer is None:
+                suite.unanswered += 1
                 continue
             suite.results.append(QuestionResult(
                 request_id=record.request_id,

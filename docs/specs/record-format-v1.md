@@ -41,8 +41,17 @@ match on it and a drift run can pair old and new answers by it.
 
 Computed as `"sha256:" + hex(sha256(canonical_json(payload)))` where
 `payload` is `{"model": …, "state": …, "questions": …}` and `canonical_json`
-is RFC 8785 JSON Canonicalization Scheme: object keys sorted by code point,
-no insignificant whitespace, UTF-8, shortest-form numbers.
+follows the RFC 8785 JSON Canonicalization Scheme: sorted object keys, no
+insignificant whitespace, UTF-8, shortest-form numbers as ECMAScript prints them
+(`1.0` is `1`). A lone surrogate is written as a `\udXXX` escape.
+
+It departs from RFC 8785 in two ways:
+
+- Keys are sorted by code point, where the RFC sorts by UTF-16 code unit. The two
+  orders differ only when a key contains a character above U+FFFF.
+- The Python implementation keeps every digit of an `int` beyond 2**53, so that two
+  large ids never share a digest. JavaScript has already rounded such a number when
+  it parses it, so send large ids as strings if both languages must agree.
 
 `model` participates in the digest. Replaying a golden set against a new
 version therefore produces a *different* `id`, which is why `jevkit-drift`

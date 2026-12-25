@@ -14,6 +14,7 @@ that requires a numpy build is a calibration check that does not get run.
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from dataclasses import dataclass, field
 from typing import Iterable, Sequence
 
@@ -89,7 +90,8 @@ def reliability_bins(observations: Sequence[Observation], n_bins: int = 10) -> l
     bins = [Bin(lower=edges[i], upper=edges[i + 1]) for i in range(n_bins)]
     for obs in observations:
         # The top bin is closed so that a probability of exactly 1.0 lands in it.
-        index = min(int(obs.probability * n_bins), n_bins - 1)
+        # Search the edges rather than multiply: 0.29 * 100 is 28.999999999999996.
+        index = min(bisect_right(edges, obs.probability) - 1, n_bins - 1)
         bins[index].observations.append(obs)
     return bins
 

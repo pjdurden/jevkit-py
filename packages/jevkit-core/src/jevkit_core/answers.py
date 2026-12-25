@@ -99,6 +99,8 @@ class Answer:
     def _label_key(self, label: Any) -> str:
         if self.type == "noul":
             return "true" if bool(label) else "false"
+        if isinstance(label, float) and label.is_integer():
+            label = int(label)  # A Score label of 1.0 is level "1".
         return str(label)
 
     def probability_of(self, label: Any) -> float:
@@ -115,7 +117,8 @@ class Answer:
             return bool(predicted) is bool(label)
         if self.type == "score":
             try:
-                return int(predicted) == int(label)  # type: ignore[arg-type]
+                # Not int(): that would accept a label of 1.7 for level 1.
+                return float(predicted) == float(label)  # type: ignore[arg-type]
             except (TypeError, ValueError):
                 return predicted == label
         return predicted == label

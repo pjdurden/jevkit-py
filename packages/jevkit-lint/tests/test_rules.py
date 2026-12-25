@@ -200,3 +200,15 @@ def test_every_registered_code_has_a_test():
     source = open(__file__).read()
     for code in all_codes():
         assert code in source, f"{code} has no test"
+
+
+def test_jev007_matches_whole_words_only():
+    for true_side, false_side in [
+        ("Customer knows the order number", "Customer does not know it"),
+        ("The note mentions a refund", "The note does not mention one"),
+        ("A refund is noted", "A refund is not present"),
+    ]:
+        assert "JEV007" not in codes({
+            "q": {"type": "noul", "instructions": "Refund requested",
+                  "criteria": {"true": true_side, "false": false_side}}
+        })

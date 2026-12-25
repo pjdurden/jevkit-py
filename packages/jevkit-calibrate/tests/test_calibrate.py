@@ -129,3 +129,30 @@ def test_use_confidence_selects_the_other_quantity():
                      label={"q": "a"})
     (obs,) = observations_from_records([labeled], use_confidence=True)
     assert obs.probability == pytest.approx(0.6)
+
+
+@pytest.mark.parametrize("n_bins", [3, 10, 20, 100])
+def test_every_edge_falls_in_the_bin_it_opens(n_bins):
+    observations = [Observation(probability=i / n_bins, correct=True) for i in range(n_bins + 1)]
+    for b in calibrate(observations, n_bins=n_bins).bins:
+        for o in b.observations:
+            assert b.lower <= o.probability
+            assert o.probability < b.upper or b.upper == 1.0
+
+
+@pytest.mark.parametrize("argv", [["--bins", "0"], ["--target-accuracy", "90"], ["--min-coverage", "-1"]])
+def test_cli_rejects_out_of_range_options(tmp_path, argv):
+    from jevkit_calibrate.cli import main
+    with pytest.raises(SystemExit) as exc:
+        main([str(tmp_path / "a.jevl"), *argv])
+    assert exc.value.code == 2
+
+
+def test_cli_reports_an_unusable_answer_as_a_usage_error(tmp_path, capsys):
+    from jevkit_calibrate.cli import main
+    from jevkit_core import write_records
+    path = tmp_path / "a.jevl"
+    write_records(path, [Record(model="m", state="s", questions={}, label={"q": True},
+                                answers={"q": {"type": "noul", "noul": 7}})])
+    assert main([str(path)]) == 2
+    assert "probability must be in" in capsys.readouterr().err

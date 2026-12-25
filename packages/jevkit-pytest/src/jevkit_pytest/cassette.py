@@ -11,11 +11,13 @@ against the next model version.
 
 from __future__ import annotations
 
+import copy
+import inspect
 import os
 from pathlib import Path
 from typing import Any, Callable
 
-from jevkit_core import Record, append_record, read_records, record_id
+from jevkit_core import Record, append_record, normalize_question, read_records, record_id
 
 __all__ = ["Cassette", "CassetteMiss", "Mode"]
 
@@ -28,6 +30,44 @@ class CassetteMiss(LookupError):
     """A request was not on the cassette and the mode forbids recording."""
 
 
+def _plain(value: Any) -> Any:
+    """A JSON-shaped copy of ``value``, sharing nothing mutable with it.
+
+    Requests and answers may hold SDK objects at any depth, and none of those
+    can be written to a cassette as they are.
+    """
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(v) for v in value]
+    if value is None or isinstance(value, (str, int, float)):
+        return value
+    if hasattr(value, "model_dump"):
+        return _plain(value.model_dump())
+    if hasattr(value, "__dict__"):
+        return {k: _plain(v) for k, v in vars(value).items() if not k.startswith("_")}
+    return value
+
+
+def _plain_question(qid: str, question: Any) -> Any:
+    """A question as sent to the HTTP API.
+
+    ``Choice``/``Score``/``Noul`` objects carry their type in the class name, so
+    it is written out here. A question built from an object therefore matches a
+    recording of the same question written as a dict.
+    """
+    out = _plain(question)
+    if isinstance(question, dict) or not isinstance(out, dict):
+        return out
+    out = {k: v for k, v in out.items() if v is not None}
+    out["type"] = normalize_question(qid, question).type
+    return out
+
+
+def _plain_questions(questions: dict[str, Any]) -> dict[str, Any]:
+    return {qid: _plain_question(qid, q) for qid, q in questions.items()}
+
+
 def _response_to_parts(response: Any) -> tuple[str, dict[str, Any], dict[str, Any] | None]:
     """Pull (model, answers, usage) out of an SDK response or a plain dict."""
     if isinstance(response, dict):
@@ -37,18 +77,7 @@ def _response_to_parts(response: Any) -> tuple[str, dict[str, Any], dict[str, An
         answers = getattr(response, "answers", {})
         usage = getattr(response, "usage", None)
 
-    def plain(value: Any) -> Any:
-        if isinstance(value, dict):
-            return value
-        if hasattr(value, "model_dump"):
-            return value.model_dump()
-        if hasattr(value, "__dict__"):
-            return {k: v for k, v in vars(value).items() if not k.startswith("_")}
-        return value
-
-    return str(model), {qid: plain(a) for qid, a in (answers or {}).items()}, (
-        plain(usage) if usage is not None else None
-    )
+    return str(model or ""), _plain(answers or {}), _plain(usage)
 
 
 class ReplayedAnswer(dict):
@@ -75,8 +104,11 @@ class ReplayedResponse:
     def __init__(self, record: Record) -> None:
         self._record = record
         self.model = record.model
-        self.answers = {qid: ReplayedAnswer(a) for qid, a in record.answers.items()}
-        self.usage = record.usage
+        # Copies, so a test that edits an answer does not change the next replay.
+        self.answers = {
+            qid: ReplayedAnswer(copy.deepcopy(a)) for qid, a in record.answers.items()
+        }
+        self.usage = copy.deepcopy(record.usage)
         self.id = record.id
 
     def __repr__(self) -> str:  # pragma: no cover - debug aid
@@ -137,15 +169,16 @@ class Cassette:
 
     @property
     def unplayed(self) -> list[str]:
-        """Entries on the cassette that no test asked for.
+        """Entries on the cassette that were neither replayed nor recorded in this run.
 
         Usually means a test was deleted or a question was reworded, leaving a
         stale recording that will quietly rot.
         """
-        return sorted(set(self._entries) - set(self.played))
+        return sorted(set(self._entries) - set(self.played) - set(self.recorded))
 
     def contains(self, state: Any, questions: dict[str, Any], *, model: str | None = None) -> bool:
-        return record_id(model or self.model, state, questions) in self._entries
+        key = record_id(model or self.model, _plain(state), _plain_questions(questions))
+        return key in self._entries
 
     # -- the call ----------------------------------------------------------
 
@@ -160,7 +193,10 @@ class Cassette:
         if self.mode == "passthrough":
             return self._call_through(state, questions, model=model, **kwargs)
 
-        key = record_id(model, state, questions)
+        # Copied before the call, so the record holds what was asked even if the
+        # client or the test changes these objects afterwards.
+        sent_state, sent_questions = _plain(state), _plain_questions(questions)
+        key = record_id(model, sent_state, sent_questions)
 
         if self.mode != "record":
             hit = self._entries.get(key)
@@ -177,15 +213,23 @@ class Cassette:
             )
 
         response = self._call_through(state, questions, model=model, **kwargs)
+        if inspect.isawaitable(response):
+            if inspect.iscoroutine(response):
+                response.close()
+            raise TypeError(
+                "system_one returned an awaitable. A cassette records synchronous clients "
+                "only; pass a synchronous callable."
+            )
         actual_model, answers, usage = _response_to_parts(response)
         record = Record(
             model=actual_model or model,
-            state=state,
-            questions=questions,
+            state=sent_state,
+            questions=sent_questions,
             answers=answers,
             usage=usage,
             meta={"requested_model": model},
         )
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         append_record(self.path, record)
         self._entries[key] = record
         # The live response is returned rather than the record: recording must
