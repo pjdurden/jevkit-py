@@ -37,6 +37,11 @@ urgency: error [JEV001] Question asks the model to count or do arithmetic.
     found: How many
     hint:  jev-1.13 is not a calculator and does not count reliably. Iterate the
            candidates in code, ask one Noul per item, and sum the answers yourself.
+urgency: error [JEV002] Question compares or measures dates.
+    found: How many days
+    hint:  jev-1.13 reads dates as text, not ordered quantities. Extract the parts as
+           Choices over closed sets (12 months, 31 days, a bounded year range, plus an
+           explicit 'not stated'), then order and subtract in code.
 team: warning [JEV008] Choice has no no-match option.
     found: billing, technical
     hint:  A Choice always returns one of its options. With nothing meaning 'none of

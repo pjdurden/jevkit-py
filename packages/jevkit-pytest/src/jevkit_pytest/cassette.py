@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import inspect
+import json
 import os
 from pathlib import Path
 from typing import Any, Callable
@@ -52,15 +53,16 @@ def _plain(value: Any) -> Any:
 def _plain_question(qid: str, question: Any) -> Any:
     """A question as sent to the HTTP API.
 
-    ``Choice``/``Score``/``Noul`` objects carry their type in the class name, so
-    it is written out here. A question built from an object therefore matches a
+    ``Choice``/``Score``/``Noul`` objects may carry their type only in the class
+    name, so it is written out here. A question built from an object therefore matches a
     recording of the same question written as a dict.
     """
     out = _plain(question)
     if isinstance(question, dict) or not isinstance(out, dict):
         return out
     out = {k: v for k, v in out.items() if v is not None}
-    out["type"] = normalize_question(qid, question).type
+    if "type" not in out:
+        out["type"] = normalize_question(qid, question).type
     return out
 
 
@@ -77,10 +79,34 @@ def _response_to_parts(response: Any) -> tuple[str, dict[str, Any], dict[str, An
         answers = getattr(response, "answers", {})
         usage = getattr(response, "usage", None)
 
-    return str(model or ""), _plain(answers or {}), _plain(usage)
+    # Through JSON, because the SDK keys Score levels by int and the file cannot.
+    # A replay in this run then looks the same as one in the next.
+    answers, usage = json.loads(json.dumps([_plain(answers or {}), _plain(usage)]))
+    return str(model or ""), answers, usage
 
 
-class ReplayedAnswer(dict):
+class _Levels(dict):
+    """Score levels, readable as ``["1"]`` like the JSON or ``[1]`` like the SDK."""
+
+    def __missing__(self, key: Any) -> Any:
+        if isinstance(key, int) and str(key) in self:
+            return self[str(key)]
+        raise KeyError(key)
+
+
+class _Fields(dict):
+    """A dict whose keys are readable as attributes too."""
+
+    def __getattr__(self, name: str) -> Any:
+        try:
+            return self[name]
+        except KeyError as exc:
+            raise AttributeError(
+                f"no field {name!r}; recorded fields are {', '.join(sorted(self)) or '(none)'}"
+            ) from exc
+
+
+class ReplayedAnswer(_Fields):
     """A replayed answer.
 
     Subclasses ``dict`` so ``answer["choice"]`` works, and mirrors the keys onto
@@ -88,14 +114,12 @@ class ReplayedAnswer(dict):
     the SDK objects or the raw JSON keeps working without a shim.
     """
 
-    def __getattr__(self, name: str) -> Any:
-        try:
-            return self[name]
-        except KeyError as exc:
-            raise AttributeError(
-                f"answer has no field {name!r}; recorded fields are "
-                f"{', '.join(sorted(self)) or '(none)'}"
-            ) from exc
+    def __init__(self, raw: dict[str, Any]) -> None:
+        super().__init__(raw)
+        if raw.get("type") == "score":
+            for name in ("probabilities", "legend"):
+                if isinstance(raw.get(name), dict):
+                    self[name] = _Levels(raw[name])
 
 
 class ReplayedResponse:
@@ -108,8 +132,25 @@ class ReplayedResponse:
         self.answers = {
             qid: ReplayedAnswer(copy.deepcopy(a)) for qid, a in record.answers.items()
         }
-        self.usage = copy.deepcopy(record.usage)
+        self.usage = None if record.usage is None else _Fields(copy.deepcopy(record.usage))
         self.id = record.id
+
+    def _of_type(self, answer_type: str) -> dict[str, ReplayedAnswer]:
+        return {qid: a for qid, a in self.answers.items() if a.get("type") == answer_type}
+
+    # The SDK response groups answers this way, and its quickstart reads them so.
+
+    @property
+    def choices(self) -> dict[str, ReplayedAnswer]:
+        return self._of_type("choice")
+
+    @property
+    def scores(self) -> dict[str, ReplayedAnswer]:
+        return self._of_type("score")
+
+    @property
+    def nouls(self) -> dict[str, ReplayedAnswer]:
+        return self._of_type("noul")
 
     def __repr__(self) -> str:  # pragma: no cover - debug aid
         return f"ReplayedResponse(model={self.model!r}, answers={list(self.answers)})"
@@ -192,6 +233,13 @@ class Cassette:
 
         if self.mode == "passthrough":
             return self._call_through(state, questions, model=model, **kwargs)
+
+        for name in ("assets", "extra_body"):
+            if kwargs.get(name) is not None:
+                raise ValueError(
+                    f"{name}= changes the answer but is not part of a .jevl record, so a "
+                    f"cassette would replay the wrong one. Use mode='passthrough'."
+                )
 
         # Copied before the call, so the record holds what was asked even if the
         # client or the test changes these objects afterwards.

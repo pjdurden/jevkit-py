@@ -219,3 +219,30 @@ def test_a_fresh_recording_is_not_reported_as_unplayed(tmp_path):
     cassette = Cassette(tmp_path / "c.jevl", client([]), mode="record")
     cassette.system_one(STATE, QUESTIONS)
     assert cassette.unplayed == []
+
+
+def test_replay_reads_like_the_sdk_response(tmp_path):
+    live = {"model": "m", "usage": {"input_tokens": 12}, "answers": {
+        "team": LIVE["answers"]["team"],
+        "anger": {"type": "score", "score": 0.7, "probabilities": {0: 0.3, 1: 0.7}},
+        "late": {"type": "noul", "noul": 0.9},
+    }}
+    path = tmp_path / "c.jevl"
+    recording = Cassette(path, lambda *a, **k: live, mode="auto")
+    recording.system_one(STATE, QUESTIONS)
+    for cassette in (recording, Cassette(path)):
+        response = cassette.system_one(STATE, QUESTIONS)
+        assert response.choices["team"].choice == "billing"
+        assert response.nouls["late"].noul == 0.9
+        assert response.usage.input_tokens == response.usage["input_tokens"] == 12
+        levels = response.scores["anger"].probabilities
+        assert levels[1] == levels["1"] == 0.7
+        with pytest.raises(KeyError):
+            levels[2]
+
+
+def test_assets_are_refused_rather_than_ignored(tmp_path):
+    for mode in ("replay", "auto", "record"):
+        with pytest.raises(ValueError, match="assets"):
+            Cassette(tmp_path / "c.jevl", client([]), mode=mode).system_one(
+                STATE, QUESTIONS, assets={"<a>": "image"})
